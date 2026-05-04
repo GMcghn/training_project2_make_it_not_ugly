@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chatbot</title>
+  <style>
+
+    /* ── Reset & base ──────────────────────────────────────────────────── */
+    * {
+      box-sizing: border-box;   /* padding/border don't add to element size */
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: system-ui, sans-serif;
+      background: #f5f5f5;
+      height: 100vh;            /* full viewport height */
+      display: flex;
+      justify-content: center;  /* center horizontally */
+      align-items: center;      /* center vertically */
+    }
+
+    /* ── Chat window ───────────────────────────────────────────────────── */
+    .chat-window {
+      width: 100%;
+      max-width: 700px;         /* won't stretch wider than 700px on big screens */
+      height: 90vh;
+      background: white;
+      border-radius: 12px;
+      box-shadow: 0 4px 24px rgba(0,0,0,0.1);
+      display: flex;
+      flex-direction: column;   /* stack children vertically */
+    }
+
+    /* ── Header ────────────────────────────────────────────────────────── */
+    .chat-header {
+      padding: 16px 20px;
+      border-bottom: 1px solid #e5e5e5;
+      font-weight: 600;
+      font-size: 16px;
+    }
+
+    /* ── Message list (the scrollable area) ────────────────────────────── */
+    .chat-messages {
+      flex: 1;                  /* takes all available vertical space */
+      overflow-y: auto;         /* scroll when content overflows */
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;                /* space between messages */
+    }
+
+    /* ── Individual message bubble ─────────────────────────────────────── */
+    .message {
+      max-width: 80%;
+      padding: 10px 14px;
+      border-radius: 18px;
+      line-height: 1.5;
+      font-size: 14px;
+      white-space: pre-wrap;    /* respect newlines in the text */
+    }
+
+    /* User bubble — right side, blue */
+    .message.user {
+      align-self: flex-end;     /* push to the right */
+      background: #2563eb;
+      color: white;
+      border-bottom-right-radius: 4px;
+    }
+
+    /* Assistant bubble — left side, grey */
+    .message.assistant {
+      align-self: flex-start;   /* push to the left */
+      background: #f0f0f0;
+      color: #111;
+      border-bottom-left-radius: 4px;
+    }
+
+    /* ── Typing indicator (the loading spinner) ─────────────────────────── */
+    .typing {
+      align-self: flex-start;
+      background: #f0f0f0;
+      padding: 12px 16px;
+      border-radius: 18px;
+      border-bottom-left-radius: 4px;
+      display: none;            /* hidden by default, shown via JS */
+    }
+
+    /* Three animated dots */
+    .typing span {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      margin: 0 2px;
+      background: #888;
+      border-radius: 50%;
+      animation: bounce 1.2s infinite;
+    }
+    .typing span:nth-child(2) { animation-delay: 0.2s; }
+    .typing span:nth-child(3) { animation-delay: 0.4s; }
+
+    @keyframes bounce {
+      0%, 80%, 100% { transform: translateY(0); }
+      40%           { transform: translateY(-6px); }
+    }
+
+    /* ── Input area ────────────────────────────────────────────────────── */
+    .chat-input {
+      padding: 16px;
+      border-top: 1px solid #e5e5e5;
+      display: flex;
+      gap: 8px;
+      align-items: flex-end;    /* align button to bottom when textarea grows */
+    }
+
+    textarea {
+      flex: 1;                  /* takes all available width */
+      resize: none;             /* no manual resize handle */
+      border: 1px solid #d0d0d0;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 14px;
+      font-family: inherit;
+      outline: none;
+      max-height: 120px;        /* won't grow taller than this */
+      overflow-y: auto;
+    }
+
+    textarea:focus {
+      border-color: #2563eb;    /* blue border on focus */
+    }
+
+    button {
+      background: #2563eb;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 18px;
+      font-size: 14px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    button:hover { background: #1d4ed8; }
+
+    button:disabled {
+      background: #93c5fd;
+      cursor: not-allowed;
+    }
+
+  </style>
+</head>
+<body>
+
+  <div class="chat-window">
+
+    <div class="chat-header">Claude Chatbot</div>
+
+    <div class="chat-messages" id="messages">
+      <!-- Messages are added here by JS -->
+
+      <!-- Typing indicator — always in the DOM, shown/hidden via JS -->
+      <div class="typing" id="typing">
+        <span></span><span></span><span></span>
+      </div>
+    </div>
+
+    <div class="chat-input">
+      <textarea id="input" rows="1" placeholder="Type a message..."></textarea>
+      <button id="send-btn" onclick="sendMessage()">Send</button>
+    </div>
+
+  </div>
+
+  <script>
+
+    const messagesEl = document.getElementById("messages");
+    const typingEl   = document.getElementById("typing");
+    const inputEl    = document.getElementById("input");
+    const btnEl      = document.getElementById("send-btn");
+
+    // Enter to send, Shift+Enter for new line
+    inputEl.addEventListener("keydown", function(e) {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
+
+    function addMessage(text, role) {
+      // Create a new div, give it the right classes, set its text
+      const div = document.createElement("div");
+      div.classList.add("message", role);   // e.g. "message user"
+      div.textContent = text;
+
+      // Insert BEFORE the typing indicator so it stays at the bottom
+      messagesEl.insertBefore(div, typingEl);
+
+      // Scroll to the bottom so the new message is visible
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    async function sendMessage() {
+      const message = inputEl.value.trim();
+      if (!message) return;
+
+      // Show the user's message and clear the input
+      addMessage(message, "user");
+      inputEl.value = "";
+
+      // Disable button + show typing indicator
+      btnEl.disabled = true;
+      btnEl.textContent = "...";
+      typingEl.style.display = "block";
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+
+      try {
+        const res = await fetch("http://localhost:8000/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message }),
+        });
+
+        if (!res.ok) {
+          addMessage("Server error: " + res.status, "assistant");
+          return;
+        }
+
+        const data = await res.json();
+        addMessage(data.reply, "assistant");
+
+      } catch (err) {
+        addMessage("Error: " + err.message, "assistant");
+      } finally {
+        // 'finally' runs whether it succeeded or failed
+        typingEl.style.display = "none";
+        btnEl.disabled = false;
+        btnEl.textContent = "Send";
+      }
+    }
+
+  </script>
+
+</body>
+</html>
